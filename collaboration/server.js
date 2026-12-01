@@ -30,12 +30,16 @@ function validCell(value) {
     (typeof value === 'number' && Number.isFinite(value)) ||
     (typeof value === 'string' && value.length <= 20000);
 }
+// Shared room formats: PF (two sheets), LD Traditional, LD Plan, and Policy.
+const ROOM_TYPES = new Set(['PF Flow', 'LD Traditional Flow', 'LD Plan Flow', 'Policy Flow']);
 function validateFlow(flow) {
   if (!flow || typeof flow !== 'object' || Array.isArray(flow) ||
-      flow.flow_type !== 'PF Flow' ||
-      !['Pro', 'Con'].includes(flow.firstSpeaker) ||
-      !Array.isArray(flow['flow-data']) || flow['flow-data'].length !== 2) {
-    throw new Error('Invalid PF flow');
+      !ROOM_TYPES.has(flow.flow_type) ||
+      !Array.isArray(flow['flow-data']) ||
+      flow['flow-data'].length < 2 || flow['flow-data'].length > 24 ||
+      (flow.flow_type === 'PF Flow' &&
+        (flow['flow-data'].length !== 2 || !['Pro', 'Con'].includes(flow.firstSpeaker)))) {
+    throw new Error('Invalid debate flow');
   }
   for (const grid of flow['flow-data']) {
     if (!Array.isArray(grid) || grid.length < 1 || grid.length > 250) throw new Error('Invalid rows');
@@ -45,8 +49,17 @@ function validateFlow(flow) {
       }
     }
   }
+  if (flow.flow_type !== 'PF Flow') {
+    if (!Array.isArray(flow.tabs) || flow.tabs.length !== flow['flow-data'].length ||
+        flow.tabs.some(tab => !tab || typeof tab !== 'object' ||
+          typeof tab.name !== 'string' || !tab.name.trim() || tab.name.length > 64 ||
+          !['AFF', 'NEG'].includes(tab.side))) {
+      throw new Error('Invalid debate tabs');
+    }
+  }
   if (flow.boldElements !== undefined &&
-      (!Array.isArray(flow.boldElements) || flow.boldElements.length !== 2 ||
+      (!Array.isArray(flow.boldElements) ||
+       flow.boldElements.length !== flow['flow-data'].length ||
        flow.boldElements.some(sheet => !Array.isArray(sheet) || sheet.length > 2000 ||
          sheet.some(rc => !Array.isArray(rc) || rc.length !== 2 ||
            !rc.every(n => Number.isInteger(n) && n >= 0 && n < 251))))) {
@@ -154,7 +167,7 @@ wss.on('connection', ws => {
       return;
     }
     if (msg.type === 'cell') {
-      if (!Number.isInteger(msg.sheet) || msg.sheet < 0 || msg.sheet > 1 ||
+      if (!Number.isInteger(msg.sheet) || msg.sheet < 0 || msg.sheet >= room.flow['flow-data'].length ||
           !Array.isArray(msg.cells) || msg.cells.length < 1 || msg.cells.length > 300) {
         return error(ws, 'Invalid cell update');
       }
@@ -162,7 +175,7 @@ wss.on('connection', ws => {
       for (const item of msg.cells) {
         if (!Array.isArray(item) || item.length !== 3 ||
             !Number.isInteger(item[0]) || item[0] < 0 || item[0] >= rows.length ||
-            !Number.isInteger(item[1]) || item[1] < 0 || item[1] >= 30 ||
+            !Number.isInteger(item[1]) || item[1] < 0 || item[1] >= rows[item[0]].length ||
             !validCell(item[2])) return error(ws, 'Invalid cell coordinates or value');
       }
       // Sequential server ordering. Updates to different cells do not overwrite each other.

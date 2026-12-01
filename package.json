@@ -77,7 +77,8 @@
       "textboxio-client/**/*",
       "img/**/*",
       "app/**/*",
-      "collaboration/pf-collaboration.js"
+      "collaboration/pf-collaboration.js",
+      "collaboration/other-flow-collaboration.js"
     ]
   },
   "files": [

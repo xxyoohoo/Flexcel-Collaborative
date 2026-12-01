@@ -152,3 +152,90 @@ app.on('window-all-closed', () => {
   });
 }
 // FLEXCEL_PF_FILES_PHASE2_END
+
+
+// FLEXCEL_OTHER_FORMAT_FILES_BEGIN
+// Native Save/Open for LD (both styles) and Policy. The renderer cannot read arbitrary files.
+{
+  const fs = require('node:fs/promises');
+  const filePath = require('node:path');
+  const { dialog, BrowserWindow } = require('electron');
+  const MAX_BYTES = 8 * 1024 * 1024;
+  const allowed = new Map([
+    ['traditional-flow.html', 'LD Traditional Flow'],
+    ['plan-flow.html', 'LD Plan Flow'],
+    ['policy-flow-dynamic.html', 'Policy Flow']
+  ]);
+  function editorType(event) {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const url = new URL(event.sender.getURL());
+    if (!win || url.protocol !== 'file:') throw new Error('Only Flexcel editors may save and open flows');
+    const type = allowed.get(filePath.basename(decodeURIComponent(url.pathname)));
+    if (!type) throw new Error('This editor does not support this file operation');
+    return { win, type };
+  }
+  function validate(flow, type) {
+    if (!flow || flow.flow_type !== type || !Array.isArray(flow['flow-data']) ||
+        flow['flow-data'].length < 2 || flow['flow-data'].length > 24) {
+      throw new Error('This is not a compatible ' + type + ' flow');
+    }
+    // Support older LD/Policy JSON files created by classic Flexcel, which
+    // used tab-names/tab-types instead of the newer "tabs" structure.
+    let tabs = flow.tabs;
+    if (!Array.isArray(tabs) && Array.isArray(flow['tab-names']) &&
+        Array.isArray(flow['tab-types']) &&
+        flow['tab-names'].length === flow['flow-data'].length &&
+        flow['tab-types'].length === flow['flow-data'].length) {
+      tabs = flow['tab-names'].map((name, index) => ({
+        name,
+        side: flow['tab-types'][index] === '1NC' ? 'NEG' :
+              flow['tab-types'][index] === '1AC' ? 'AFF' : null
+      }));
+    }
+    if (!Array.isArray(tabs) || tabs.length !== flow['flow-data'].length ||
+        tabs.some(tab => !tab || typeof tab.name !== 'string' || !tab.name.trim() ||
+          tab.name.length > 64 || !['AFF', 'NEG'].includes(tab.side))) {
+      throw new Error('Invalid debate flow tabs');
+    }
+    for (const grid of flow['flow-data']) {
+      if (!Array.isArray(grid) || !grid.length || grid.length > 250 ||
+          grid.some(row => !Array.isArray(row) || row.length > 30 || row.some(cell =>
+            cell !== null && !(typeof cell === 'string' && cell.length <= 20000) &&
+            !(typeof cell === 'number' && Number.isFinite(cell)) && typeof cell !== 'boolean'))) {
+        throw new Error('Invalid flow cells');
+      }
+    }
+  }
+  ipcMain.handle('flexcel:debate-save', async (event, flow) => {
+    const { win, type } = editorType(event);
+    validate(flow, type);
+    const contents = JSON.stringify(flow, null, 2);
+    if (Buffer.byteLength(contents, 'utf8') > MAX_BYTES) throw new Error('Flow exceeds 8 MB');
+    const answer = await dialog.showSaveDialog(win, {
+      title: 'Save ' + type,
+      defaultPath: type.replace(/\s+/g, '-') + '.json',
+      filters: [{ name: 'Flexcel Debate Flow', extensions: ['json'] }]
+    });
+    if (answer.canceled || !answer.filePath) return { canceled: true };
+    await fs.writeFile(answer.filePath, contents, 'utf8');
+    return { canceled: false, name: filePath.basename(answer.filePath) };
+  });
+  ipcMain.handle('flexcel:debate-open', async (event, expectedType) => {
+    const { win, type } = editorType(event);
+    if (expectedType !== type) throw new Error('Wrong flow format');
+    const answer = await dialog.showOpenDialog(win, {
+      title: 'Open ' + type,
+      properties: ['openFile'],
+      filters: [{ name: 'Flexcel Debate Flow', extensions: ['json'] }]
+    });
+    if (answer.canceled || !answer.filePaths.length) return { canceled: true };
+    const name = answer.filePaths[0];
+    if (filePath.extname(name).toLowerCase() !== '.json') throw new Error('Select a .json file');
+    const metadata = await fs.stat(name);
+    if (metadata.size > MAX_BYTES) throw new Error('Flow exceeds 8 MB');
+    const flow = JSON.parse(await fs.readFile(name, 'utf8'));
+    validate(flow, type);
+    return { canceled: false, name: filePath.basename(name), flow };
+  });
+}
+// FLEXCEL_OTHER_FORMAT_FILES_END

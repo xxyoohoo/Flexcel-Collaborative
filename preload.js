@@ -18,3 +18,10 @@ contextBridge.exposeInMainWorld('flexcel', {
   });
 }
 // FLEXCEL_PF_FILES_PHASE2_END
+
+
+// Minimal native file bridge for LD and Policy editors.
+contextBridge.exposeInMainWorld('debateFiles', {
+  save: flow => ipcRenderer.invoke('flexcel:debate-save', flow),
+  open: type => ipcRenderer.invoke('flexcel:debate-open', type)
+});
