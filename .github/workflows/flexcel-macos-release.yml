@@ -58,6 +58,10 @@ jobs:
           node --check js/pf-layout-fix.js
           node --check js/pf-modern-controls.js
           node --check collaboration/pf-collaboration.js
+          node --check js/speech-docs.js
+          node --check js/other-flow-modern.js
+          node --check collaboration/other-flow-collaboration.js
+          node --check collaboration/server.js
 
       - name: Build unsigned DMG
         env:
@@ -99,6 +103,10 @@ jobs:
           node --check js/pf-layout-fix.js
           node --check js/pf-modern-controls.js
           node --check collaboration/pf-collaboration.js
+          node --check js/speech-docs.js
+          node --check js/other-flow-modern.js
+          node --check collaboration/other-flow-collaboration.js
+          node --check collaboration/server.js
           node --check scripts/phase5-verify-windows.cjs
 
       - name: Build unsigned Windows EXE installer
